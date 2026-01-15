@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:attendance_systems/widgets/custom_top_navbar.dart';
 import 'package:attendance_systems/widgets/custom_bottom_navbar.dart';
+import 'package:attendance_systems/screens/admin_qr_scanner_screen.dart';
+import 'package:attendance_systems/screens/superadmin_qr_scanner_screen.dart';
+import 'package:attendance_systems/services/user_session.dart';
+import 'package:attendance_systems/services/event_service.dart';
+import 'package:attendance_systems/services/navigation_service.dart';
 
 class CreateEventScreen extends StatefulWidget {
-  const CreateEventScreen({super.key});
+  final Map<String, dynamic>? eventToEdit;
+
+  const CreateEventScreen({super.key, this.eventToEdit});
 
   @override
   State<CreateEventScreen> createState() => _CreateEventScreenState();
@@ -23,36 +30,70 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
 
   // Dropdown options
   final List<String> courseOptions = [
-    'CS101 - Introduction to Computer Science',
-    'CS102 - Data Structures',
-    'CS103 - Database Management Systems',
-    'CS104 - Web Development Basics',
-    'CS201 - Algorithms and Complexity',
-    'CS202 - Object-Oriented Programming',
-    'CS203 - Software Engineering',
-    'CS204 - Computer Networks',
-    'CS301 - Artificial Intelligence',
-    'CS302 - Machine Learning',
-    'CS303 - Cloud Computing',
-    'CS304 - Cybersecurity',
-    'IT101 - Web Development',
-    'IT102 - Frontend Development',
-    'IT103 - Backend Development',
-    'IT201 - Mobile Development',
-    'IT202 - Android Development',
-    'IT203 - iOS Development',
-    'IT301 - DevOps Engineering',
-    'IT302 - System Administration',
-    'MATH101 - Discrete Mathematics',
-    'MATH102 - Linear Algebra',
-    'MATH201 - Calculus I',
-    'MATH202 - Calculus II',
-    'ENG101 - Technical Writing',
-    'ENG102 - Communication Skills'
+    'Bachelor of Science in Information Technology',
+    'Bachelor of Science in Computer Science',
+    'Bachelor of Science in Mathematics',
+    'Bachelor of Science in Physics',
+    'Bachelor of Science in Chemistry',
+    'Bachelor of Science in Biology',
+    'Bachelor of Science in Psychology',
+    'Bachelor of Science in Sociology',
+    'Bachelor of Science in Economics',
+    'Bachelor of Science in Political Science',
+    'Bachelor of Science in English',
+    'Bachelor of Science in History',
+    'Bachelor of Science in Philosophy',
+    'Bachelor of Science in Religious Studies',
+    'Bachelor of Science in Music',
+    'Bachelor of Science in Art',
+    'Bachelor of Science in Architecture',
+    'Bachelor of Science in Industrial Design',
+    'Bachelor of Science in Mechanical Engineering',
+    'Bachelor of Science in Electrical Engineering',
+    'Bachelor of Science in Civil Engineering',
+    'Bachelor of Science in Chemical Engineering',
+    'Bachelor of Science in Agricultural Engineering',
+    'Bachelor of Science in Industrial Engineering',
+    'Bachelor of Science in Environmental Engineering',
+    'Bachelor of Science in Mining Engineering',
+    'Bachelor of Science in Petroleum Engineering',
+    'Bachelor of Science in Naval Architecture and Ocean Engineering',
+    'Bachelor of Science in Aerospace Engineering',
+    'Bachelor of Science in Biomedical Engineering',
+    'Bachelor of Science in Computer Engineering',
+    'Bachelor of Science in Industrial Design',
+    'Bachelor of Science in Mechanical Engineering',
+    'Bachelor of Science in Electrical Engineering',
+    'Bachelor of Science in Civil Engineering',
+    'Bachelor of Science in Chemical Engineering',
+    'Bachelor of Science in Agricultural Engineering',
+    'Bachelor of Science in Industrial Engineering',
+    'Bachelor of Science in Environmental Engineering',
+    'Bachelor of Science in Mining Engineering',
+    'Bachelor of Science in Petroleum Engineering',
+    'Bachelor of Science in Naval Architecture and Ocean Engineering',
+    'Bachelor of Science in Aerospace Engineering',
+    'Bachelor of Science in Biomedical Engineering',
+    'Bachelor of Science in Computer Engineering',
+    'Bachelor of Science in Industrial Design',
+    'Bachelor of Science in Mechanical Engineering',
+    'Bachelor of Science in Electrical Engineering',
+    'Bachelor of Science in Civil Engineering',
+    'Bachelor of Science in Chemical Engineering',
   ];
   final List<String> sectionOptions = ['A', 'B', 'C', 'D', 'E'];
-  final List<String> yearLevelOptions = ['1st Year', '2nd Year', '3rd Year', '4th Year'];
-  final List<String> departmentOptions = ['Computer Science', 'Information Technology', 'Engineering', 'Business'];
+  final List<String> yearLevelOptions = [
+    '1st Year',
+    '2nd Year',
+    '3rd Year',
+    '4th Year',
+  ];
+  final List<String> departmentOptions = [
+    'Computer Science',
+    'Information Technology',
+    'Engineering',
+    'Business',
+  ];
 
   // Selected values
   List<String> selectedCourses = [];
@@ -69,6 +110,29 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
     _startTimeController = TextEditingController();
     _endTimeController = TextEditingController();
     _locationController = TextEditingController();
+
+    // Pre-populate fields if editing an event
+    if (widget.eventToEdit != null) {
+      _titleController.text = widget.eventToEdit!['title'] ?? '';
+      _descriptionController.text = widget.eventToEdit!['description'] ?? '';
+      _eventDateController.text = widget.eventToEdit!['event_date'] ?? '';
+      _startTimeController.text = widget.eventToEdit!['start_time'] ?? '';
+      _endTimeController.text = widget.eventToEdit!['end_time'] ?? '';
+      _locationController.text = widget.eventToEdit!['location'] ?? '';
+
+      // Pre-select courses, sections, year levels if available
+      if (widget.eventToEdit!['course'] != null) {
+        selectedCourses = List<String>.from([widget.eventToEdit!['course']]);
+      }
+      if (widget.eventToEdit!['section'] != null) {
+        selectedSections = List<String>.from([widget.eventToEdit!['section']]);
+      }
+      if (widget.eventToEdit!['year_level'] != null) {
+        selectedYearLevels = List<String>.from([
+          widget.eventToEdit!['year_level'],
+        ]);
+      }
+    }
   }
 
   @override
@@ -103,32 +167,181 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
     );
     if (picked != null) {
       setState(() {
-        controller.text = '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+        controller.text =
+            '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
       });
     }
   }
 
   void _createEvent() async {
     if (_formKey.currentState!.validate()) {
-      if (selectedCourses.isEmpty || selectedSections.isEmpty || selectedYearLevels.isEmpty || selectedDepartments.isEmpty) {
+      if (selectedCourses.isEmpty ||
+          selectedSections.isEmpty ||
+          selectedYearLevels.isEmpty ||
+          selectedDepartments.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please select at least one item from all dropdowns')),
+          const SnackBar(
+            content: Text('Please select at least one item from all dropdowns'),
+          ),
         );
         return;
       }
 
       setState(() => _isLoading = true);
-      
-      // Simulate API call
-      await Future.delayed(const Duration(seconds: 2));
-      
-      setState(() => _isLoading = false);
-      
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Event created successfully!')),
+
+      try {
+        // Parse dates and times
+        final eventDate = DateTime.parse(_eventDateController.text);
+        final startTimeStr = _startTimeController.text;
+        final endTimeStr = _endTimeController.text;
+
+        final startHour = int.parse(startTimeStr.split(':')[0]);
+        final startMinute = int.parse(startTimeStr.split(':')[1]);
+        final endHour = int.parse(endTimeStr.split(':')[0]);
+        final endMinute = int.parse(endTimeStr.split(':')[1]);
+
+        final startDateTime = DateTime(
+          eventDate.year,
+          eventDate.month,
+          eventDate.day,
+          startHour,
+          startMinute,
         );
-        Navigator.pop(context);
+
+        final endDateTime = DateTime(
+          eventDate.year,
+          eventDate.month,
+          eventDate.day,
+          endHour,
+          endMinute,
+        );
+
+        final isEditing = widget.eventToEdit != null;
+
+        print(
+          '${isEditing ? '✏️ Updating' : '🚀 Creating'} event with parameters:',
+        );
+        print('   Title: ${_titleController.text}');
+        print('   Description: ${_descriptionController.text}');
+        print('   Location: ${_locationController.text}');
+        print('   Start: $startDateTime');
+        print('   End: $endDateTime');
+        print('   Courses: $selectedCourses');
+        print('   Sections: $selectedSections');
+        print('   Year Levels: $selectedYearLevels');
+        print('   Departments: $selectedDepartments');
+
+        dynamic created;
+
+        if (isEditing) {
+          // Update existing event
+          final eventId = widget.eventToEdit!['id'].toString();
+          print('   Event ID: $eventId');
+
+          created = await EventService.updateEvent(
+            eventId: eventId,
+            name: _titleController.text,
+            description: _descriptionController.text,
+            type: 'class',
+            startDate: startDateTime,
+            endDate: endDateTime,
+            location: _locationController.text,
+          );
+        } else {
+          // Create new event
+          created = await EventService.createEvent(
+            name: _titleController.text,
+            description: _descriptionController.text,
+            type: 'class',
+            startDate: startDateTime,
+            endDate: endDateTime,
+            location: _locationController.text,
+            course: selectedCourses.isNotEmpty ? selectedCourses[0] : null,
+            section: selectedSections.isNotEmpty ? selectedSections[0] : null,
+            yearLevel: selectedYearLevels.isNotEmpty
+                ? selectedYearLevels[0]
+                : null,
+            department: selectedDepartments.isNotEmpty
+                ? selectedDepartments[0]
+                : null,
+            taggedCourses: selectedCourses,
+          );
+        }
+
+        setState(() => _isLoading = false);
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '✅ Event ${isEditing ? 'updated' : 'created'} successfully!',
+              ),
+              backgroundColor: Colors.green,
+            ),
+          );
+
+          if (!isEditing) {
+            // Only ask for QR scanning when creating new events
+            // Ask user if they want to scan QR codes
+            int eventId = 0;
+            try {
+              eventId = int.tryParse(created.id.toString()) ?? 0;
+            } catch (_) {
+              eventId = 0;
+            }
+
+            if (eventId > 0 && mounted) {
+              showDialog(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Event Created'),
+                  content: const Text(
+                    'Do you want to scan QR codes for this event?',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        // Go back to dashboard
+                        NavigationService.navigateToDashboard(context);
+                      },
+                      child: const Text('No, Go Back'),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        // Go to scanner
+                        final isSuperadmin = UserSession.isSuperadmin();
+                        NavigationService.push(
+                          context,
+                          isSuperadmin
+                              ? SuperadminQRScannerScreen(eventId: eventId)
+                              : AdminQRScannerScreen(eventId: eventId),
+                        );
+                      },
+                      child: const Text('Yes, Scan QR'),
+                    ),
+                  ],
+                ),
+              );
+            }
+          } else {
+            // For editing, just pop back to the event list
+            NavigationService.pop(context, true);
+          }
+        }
+      } catch (e) {
+        setState(() => _isLoading = false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '❌ Error ${widget.eventToEdit != null ? 'updating' : 'creating'} event: $e',
+              ),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
       }
     }
   }
@@ -137,9 +350,11 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: CustomTopNavbar(
-        title: 'Create Event',
+        title: widget.eventToEdit != null ? 'Edit Event' : 'Create Event',
         subtitle: '',
-        onLeadingPressed: () => Navigator.pop(context),
+        onLeadingPressed: () {
+          NavigationService.navigateToDashboard(context);
+        },
         leading: null,
       ),
       body: Container(
@@ -147,10 +362,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              Colors.blue.shade50,
-              Colors.blue.shade100,
-            ],
+            colors: [Colors.blue.shade50, Colors.blue.shade100],
           ),
         ),
         child: SafeArea(
@@ -176,7 +388,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                       maxLines: 3,
                     ),
                     const SizedBox(height: 15),
-                    
+
                     // Date and Location
                     Row(
                       children: [
@@ -198,7 +410,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                       ],
                     ),
                     const SizedBox(height: 15),
-                    
+
                     // Start Time and End Time
                     Row(
                       children: [
@@ -220,7 +432,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                       ],
                     ),
                     const SizedBox(height: 15),
-                    
+
                     // Courses Multi-Select
                     _buildMultiSelectDropdown(
                       label: 'Courses (Select Multiple)',
@@ -233,7 +445,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                       },
                     ),
                     const SizedBox(height: 15),
-                    
+
                     // Sections Multi-Select
                     _buildMultiSelectDropdown(
                       label: 'Sections (Select Multiple)',
@@ -246,7 +458,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                       },
                     ),
                     const SizedBox(height: 15),
-                    
+
                     // Year Level Multi-Select
                     _buildMultiSelectDropdown(
                       label: 'Year Level (Select Multiple)',
@@ -259,7 +471,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                       },
                     ),
                     const SizedBox(height: 15),
-                    
+
                     // Department Multi-Select
                     _buildMultiSelectDropdown(
                       label: 'Department (Select Multiple)',
@@ -272,7 +484,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                       },
                     ),
                     const SizedBox(height: 30),
-                    
+
                     // Create Button
                     SizedBox(
                       width: double.infinity,
@@ -297,9 +509,11 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                                   strokeWidth: 2.5,
                                 ),
                               )
-                            : const Text(
-                                'Create Event',
-                                style: TextStyle(
+                            : Text(
+                                widget.eventToEdit != null
+                                    ? 'Update Event'
+                                    : 'Create Event',
+                                style: const TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
                                   color: Colors.white,
@@ -322,6 +536,20 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
           setState(() {
             _currentIndex = index;
           });
+
+          if (index == 0) {
+            // Dashboard
+            NavigationService.navigateToDashboard(context);
+          } else if (index == 1) {
+            // Events
+            NavigationService.navigateToEvents(context);
+          } else if (index == 2) {
+            // Users
+            NavigationService.navigateToManageUsers(context);
+          } else if (index == 3) {
+            // Logout
+            NavigationService.handleLogout(context);
+          }
         },
         items: [
           BottomNavbarItem(icon: Icons.dashboard, label: 'Dashboard'),
@@ -366,10 +594,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
               horizontal: 14,
               vertical: 12,
             ),
-            hintStyle: TextStyle(
-              color: Colors.grey.shade400,
-              fontSize: 13,
-            ),
+            hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 13),
           ),
           validator: (value) {
             if (value?.isEmpty ?? true) {
@@ -402,10 +627,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
         GestureDetector(
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 12,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
@@ -455,10 +677,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
         GestureDetector(
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 12,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
@@ -475,11 +694,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                         : Colors.black87,
                   ),
                 ),
-                Icon(
-                  Icons.access_time,
-                  size: 18,
-                  color: Colors.blue.shade600,
-                ),
+                Icon(Icons.access_time, size: 18, color: Colors.blue.shade600),
               ],
             ),
           ),
@@ -519,9 +734,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             ],
           ),
           child: Theme(
-            data: Theme.of(context).copyWith(
-              splashColor: Colors.blue.shade50,
-            ),
+            data: Theme.of(context).copyWith(splashColor: Colors.blue.shade50),
             child: MultiSelectDropdown(
               items: allItems,
               selectedItems: selectedItems,
@@ -537,13 +750,13 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
               runSpacing: 6,
               children: selectedItems.map((item) {
                 return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      colors: [
-                        Colors.blue.shade400,
-                        Colors.blue.shade600,
-                      ],
+                      colors: [Colors.blue.shade400, Colors.blue.shade600],
                     ),
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -641,10 +854,7 @@ class _MultiSelectDropdownState extends State<MultiSelectDropdown> {
             margin: const EdgeInsets.only(top: 8),
             decoration: BoxDecoration(
               color: Colors.white,
-              border: Border.all(
-                color: Colors.blue.shade200,
-                width: 2,
-              ),
+              border: Border.all(color: Colors.blue.shade200, width: 2),
               borderRadius: BorderRadius.circular(12),
               boxShadow: [
                 BoxShadow(
@@ -668,7 +878,10 @@ class _MultiSelectDropdownState extends State<MultiSelectDropdown> {
                     }
                   },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
                     decoration: BoxDecoration(
                       color: widget.selectedItems.length == widget.items.length
                           ? Colors.blue.shade50
@@ -691,18 +904,18 @@ class _MultiSelectDropdownState extends State<MultiSelectDropdown> {
                               width: 2,
                             ),
                             borderRadius: BorderRadius.circular(5),
-                            color: widget.selectedItems.length ==
+                            color:
+                                widget.selectedItems.length ==
                                     widget.items.length
                                 ? Colors.blue.shade600
                                 : Colors.transparent,
                           ),
-                          child: widget.selectedItems.length ==
-                                  widget.items.length
-                              ? Icon(
+                          child:
+                              widget.selectedItems.length == widget.items.length
+                              ? const Icon(
                                   Icons.check,
                                   size: 15,
                                   color: Colors.white,
-                                  weight: 800,
                                 )
                               : null,
                         ),
@@ -737,7 +950,9 @@ class _MultiSelectDropdownState extends State<MultiSelectDropdown> {
                         color: isSelected ? Colors.blue.shade50 : Colors.white,
                       ),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 14),
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
                       child: Row(
                         children: [
                           Container(
@@ -756,11 +971,10 @@ class _MultiSelectDropdownState extends State<MultiSelectDropdown> {
                                   : Colors.transparent,
                             ),
                             child: isSelected
-                                ? Icon(
+                                ? const Icon(
                                     Icons.check,
                                     size: 15,
                                     color: Colors.white,
-                                    weight: 800,
                                   )
                                 : null,
                           ),
@@ -787,4 +1001,5 @@ class _MultiSelectDropdownState extends State<MultiSelectDropdown> {
           ),
       ],
     );
-  }}
+  }
+}

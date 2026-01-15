@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:attendance_systems/widgets/custom_top_navbar.dart';
 import 'package:attendance_systems/widgets/custom_bottom_navbar.dart';
-import 'package:attendance_systems/screens/qr_code_scanner_screen.dart';
+import 'package:attendance_systems/screens/admin_qr_scanner_screen.dart';
+import 'package:attendance_systems/screens/superadmin_qr_scanner_screen.dart';
+import 'package:attendance_systems/screens/attendee_details_screen.dart';
+import 'package:attendance_systems/services/user_session.dart';
+import 'package:attendance_systems/services/navigation_service.dart';
+import 'package:attendance_systems/services/event_service.dart';
 
 class EventDetailsScreen extends StatefulWidget {
-  final Map<String, String> event;
+  final Map<String, dynamic> event;
   final String eventDate;
 
   const EventDetailsScreen({
@@ -41,16 +46,52 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
     super.dispose();
   }
 
-  void _saveChanges() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Event updated successfully!')),
+  Future<void> _saveChanges() async {
+    if (!mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
     );
-    setState(() {
-      _isEditing = false;
-    });
+
+    try {
+      final eventId = widget.event['id']?.toString() ?? '';
+      await EventService.updateEvent(
+        eventId: eventId,
+        name: _titleController.text,
+        location: _locationController.text,
+      );
+
+      if (mounted) {
+        Navigator.pop(context); // Close loading dialog
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ Event updated successfully!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+        setState(() {
+          _isEditing = false;
+          // Update the event map with new values
+          widget.event['title'] = _titleController.text;
+          widget.event['location'] = _locationController.text;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        Navigator.pop(context); // Close loading dialog
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Error updating event: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
-  void _deleteEvent() {
+  Future<void> _deleteEvent() async {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -62,17 +103,45 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Event deleted!')),
+
+              // Show loading dialog
+              showDialog(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) =>
+                    const Center(child: CircularProgressIndicator()),
               );
-              Navigator.pop(context);
+
+              try {
+                final eventId = widget.event['id']?.toString() ?? '';
+                await EventService.deleteEvent(eventId: eventId);
+
+                if (mounted) {
+                  Navigator.pop(context); // Close loading dialog
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('✅ Event deleted successfully!'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                  // Go back to events list
+                  Navigator.pop(context);
+                }
+              } catch (e) {
+                if (mounted) {
+                  Navigator.pop(context); // Close loading dialog
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('❌ Error deleting event: $e'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+              }
             },
-            child: Text(
-              'Delete',
-              style: TextStyle(color: Colors.red.shade600),
-            ),
+            child: Text('Delete', style: TextStyle(color: Colors.red.shade600)),
           ),
         ],
       ),
@@ -82,242 +151,326 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: CustomTopNavbar(
         title: 'Event Details',
         subtitle: widget.eventDate,
         onLeadingPressed: () => Navigator.pop(context),
-        actions: [
-          GestureDetector(
-            onTap: () {
-              setState(() {
-                _isEditing = !_isEditing;
-              });
-            },
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              padding: const EdgeInsets.all(8),
-              child: Icon(
-                _isEditing ? Icons.check : Icons.edit,
-                color: Colors.blue.shade600,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: _deleteEvent,
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.red.shade50,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              padding: const EdgeInsets.all(8),
-              child: Icon(
-                Icons.delete,
-                color: Colors.red.shade600,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-        ],
+        actions: [],
       ),
+      floatingActionButton:
+          (UserSession.isAdmin() || UserSession.isSuperadmin())
+          ? FloatingActionButton(
+              onPressed: () {
+                // get event id (may be int or string)
+                int eventId = 0;
+                try {
+                  eventId =
+                      int.tryParse(widget.event['id']?.toString() ?? '') ?? 0;
+                } catch (_) {
+                  eventId = 0;
+                }
+
+                if (eventId <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Invalid event id for scanning'),
+                    ),
+                  );
+                  return;
+                }
+
+                final isSuper = UserSession.isSuperadmin();
+                NavigationService.push(
+                  context,
+                  isSuper
+                      ? SuperadminQRScannerScreen(eventId: eventId)
+                      : AdminQRScannerScreen(eventId: eventId),
+                );
+              },
+              backgroundColor: Colors.blue.shade400,
+              elevation: 8,
+              child: const Icon(Icons.qr_code_scanner, color: Colors.white),
+            )
+          : null,
       body: Container(
+        width: double.infinity,
+        height: double.infinity,
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              Colors.blue.shade600,
-              Colors.blue.shade900,
-            ],
+            colors: [Colors.blue.shade600, Colors.blue.shade900],
           ),
         ),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Event Title Section
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.1),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 100,
+              bottom: 20,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Event Title Section
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Colors.blue.shade300, Colors.blue.shade600],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Event Title',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey.shade600,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        _isEditing
-                            ? TextField(
-                                controller: _titleController,
-                                decoration: InputDecoration(
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  contentPadding: const EdgeInsets.all(12),
-                                ),
-                              )
-                            : Text(
-                                widget.event['title']!,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.blue.shade700,
-                                ),
-                              ),
-                      ],
-                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.blue.withOpacity(0.3),
+                        blurRadius: 12,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 16),
-
-                  // Time Section
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.1),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Event Title',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.white.withOpacity(0.8),
+                          fontWeight: FontWeight.w600,
                         ),
-                      ],
+                      ),
+                      const SizedBox(height: 8),
+                      _isEditing
+                          ? TextField(
+                              controller: _titleController,
+                              decoration: InputDecoration(
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: const BorderSide(
+                                    color: Colors.white54,
+                                  ),
+                                ),
+                                filled: true,
+                                fillColor: Colors.white.withOpacity(0.15),
+                                contentPadding: const EdgeInsets.all(12),
+                                hintStyle: TextStyle(color: Colors.white54),
+                              ),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            )
+                          : Text(
+                              widget.event['title'] ?? 'No Title',
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Time Section
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: Colors.white.withOpacity(0.2),
+                      width: 1.5,
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.blue.withOpacity(0.1),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(
                               Icons.access_time,
                               size: 18,
-                              color: Colors.blue.shade600,
+                              color: Colors.white,
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Time',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey.shade600,
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            'Time',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.white.withOpacity(0.7),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _isEditing
+                          ? TextField(
+                              controller: _timeController,
+                              decoration: InputDecoration(
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: const BorderSide(
+                                    color: Colors.white54,
+                                  ),
+                                ),
+                                filled: true,
+                                fillColor: Colors.white.withOpacity(0.1),
+                                contentPadding: const EdgeInsets.all(12),
+                              ),
+                              style: const TextStyle(color: Colors.white),
+                            )
+                          : Text(
+                              widget.event['time'] ?? 'No Time',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                color: Colors.white,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        _isEditing
-                            ? TextField(
-                                controller: _timeController,
-                                decoration: InputDecoration(
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  contentPadding: const EdgeInsets.all(12),
-                                ),
-                              )
-                            : Text(
-                                widget.event['time']!,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: Colors.grey.shade700,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                      ],
-                    ),
+                    ],
                   ),
-                  const SizedBox(height: 16),
+                ),
+                const SizedBox(height: 16),
 
-                  // Location Section
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.1),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
+                // Location Section
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: Colors.white.withOpacity(0.2),
+                      width: 1.5,
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.blue.withOpacity(0.1),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(
                               Icons.location_on,
                               size: 18,
-                              color: Colors.blue.shade600,
+                              color: Colors.white,
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Location',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey.shade600,
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            'Location',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.white.withOpacity(0.7),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _isEditing
+                          ? TextField(
+                              controller: _locationController,
+                              decoration: InputDecoration(
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: const BorderSide(
+                                    color: Colors.white54,
+                                  ),
+                                ),
+                                filled: true,
+                                fillColor: Colors.white.withOpacity(0.1),
+                                contentPadding: const EdgeInsets.all(12),
+                              ),
+                              style: const TextStyle(color: Colors.white),
+                            )
+                          : Text(
+                              widget.event['location'] ?? 'No Location',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                color: Colors.white,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        _isEditing
-                            ? TextField(
-                                controller: _locationController,
-                                decoration: InputDecoration(
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  contentPadding: const EdgeInsets.all(12),
-                                ),
-                              )
-                            : Text(
-                                widget.event['location']!,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: Colors.grey.shade700,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                      ],
-                    ),
+                    ],
                   ),
-                  const SizedBox(height: 16),
+                ),
+                const SizedBox(height: 16),
 
-                  // Attendees Section
-                  Container(
+                // Attendees Section
+                GestureDetector(
+                  onTap: () {
+                    int eventId = 0;
+                    try {
+                      eventId =
+                          int.tryParse(widget.event['id']?.toString() ?? '') ??
+                          0;
+                    } catch (_) {
+                      eventId = 0;
+                    }
+
+                    if (eventId <= 0) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Invalid event id')),
+                      );
+                      return;
+                    }
+
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => AttendeeDetailsScreen(
+                          eventId: eventId,
+                          eventTitle: widget.event['title'] ?? 'Event',
+                          eventDate: widget.eventDate,
+                        ),
+                      ),
+                    );
+                  },
+                  child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
+                      color: Colors.white.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: Colors.white.withOpacity(0.2),
+                        width: 1.5,
+                      ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.1),
+                          color: Colors.blue.withOpacity(0.1),
                           blurRadius: 8,
                           offset: const Offset(0, 3),
                         ),
@@ -327,98 +480,95 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Icon(
-                              Icons.group,
-                              size: 18,
-                              color: Colors.blue.shade600,
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withOpacity(0.2),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Icon(
+                                    Icons.group,
+                                    size: 20,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Attendees',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.white.withOpacity(0.7),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '${widget.event['attendee_count'] ?? 0}',
+                                      style: const TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Attendees',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey.shade600,
-                                fontWeight: FontWeight.w600,
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.blue.shade50,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                Icons.arrow_forward_ios,
+                                color: Colors.blue.shade600,
+                                size: 20,
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          widget.event['attendees']!,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.grey.shade700,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 24),
+                ),
+                const SizedBox(height: 24),
 
-                  // Save Button (if editing)
-                  if (_isEditing)
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: _saveChanges,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.green.shade600,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          elevation: 8,
+                // Save Button (if editing)
+                if (_isEditing)
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _saveChanges,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green.shade600,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Text(
-                          'Save Changes',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                            letterSpacing: 0.5,
-                          ),
+                        elevation: 8,
+                      ),
+                      child: const Text(
+                        'Save Changes',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          letterSpacing: 0.5,
                         ),
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () async {
-          final scannedCode = await Navigator.push<String>(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const QRCodeScannerScreen(),
-            ),
-          );
-
-          if (scannedCode != null && mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Scanned: $scannedCode'),
-                duration: const Duration(seconds: 3),
-                action: SnackBarAction(
-                  label: 'Close',
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                  },
-                ),
-              ),
-            );
-          }
-        },
-        backgroundColor: Colors.blue.shade600,
-        elevation: 8,
-        child: const Icon(
-          Icons.qr_code_scanner,
-          color: Colors.white,
-          size: 28,
         ),
       ),
       bottomNavigationBar: CustomBottomNavbar(
@@ -427,6 +577,17 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
           setState(() {
             _currentIndex = index;
           });
+          if (index == 0) {
+            // Dashboard
+            NavigationService.navigateToDashboard(context);
+          } else if (index == 2) {
+            // Users
+            NavigationService.navigateToManageUsers(context);
+          } else if (index == 3) {
+            // Logout
+            NavigationService.handleLogout(context);
+          }
+          // index == 1 is Events, already on this screen
         },
         items: [
           BottomNavbarItem(icon: Icons.dashboard, label: 'Dashboard'),

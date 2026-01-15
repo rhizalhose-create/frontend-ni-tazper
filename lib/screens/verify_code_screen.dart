@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:attendance_systems/screens/reset_password_screen.dart';
+import 'package:attendance_systems/services/auth_service.dart';
+import 'package:attendance_systems/services/api_service.dart';
 
 class VerifyCodeScreen extends StatefulWidget {
   final String email;
+  final String verificationToken;
   final bool isPasswordReset;
-  
+
   const VerifyCodeScreen({
     super.key,
     required this.email,
+    required this.verificationToken,
     this.isPasswordReset = false,
   });
 
@@ -21,10 +25,7 @@ class _VerifyCodeScreenState extends State<VerifyCodeScreen> {
     6,
     (index) => TextEditingController(),
   );
-  final List<FocusNode> _focusNodes = List.generate(
-    6,
-    (index) => FocusNode(),
-  );
+  final List<FocusNode> _focusNodes = List.generate(6, (index) => FocusNode());
   bool _isLoading = false;
   String _code = '';
   int _resendTimer = 60;
@@ -34,6 +35,83 @@ class _VerifyCodeScreenState extends State<VerifyCodeScreen> {
   void initState() {
     super.initState();
     _setupFocusNodes();
+    _startResendTimer();
+    // Automatically send verification code on screen load
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (mounted) {
+        _sendVerificationCode();
+      }
+    });
+  }
+
+  Future<void> _sendVerificationCode() async {
+    try {
+      print('📧 Sending verification code to ${widget.email}...');
+      print('🔐 Token: ${widget.verificationToken}');
+
+      try {
+        // Use the AuthService method
+        await AuthService.sendVerificationCode(
+          email: widget.email,
+          token: widget.verificationToken,
+        );
+        print('✅ Verification code sent successfully');
+        _showCodeSentMessage();
+        return;
+      } catch (e) {
+        print('⚠️ /send-verification failed: $e');
+
+        // Try resend-verification as fallback
+        try {
+          await AuthService.resendVerificationCode(
+            email: widget.email,
+            token: widget.verificationToken,
+          );
+          print('✅ Verification code sent via resend endpoint');
+          _showCodeSentMessage();
+          return;
+        } catch (e2) {
+          print('⚠️ /resend-verification also failed: $e2');
+        }
+      }
+
+      // If all approaches fail, show warning but allow user to proceed
+      print('⚠️ Could not automatically send verification code');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              '⚠️ Could not send verification code automatically. Check your email or request a new one below.',
+            ),
+            backgroundColor: Colors.orange,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    } catch (e) {
+      print('❌ Unexpected error sending verification code: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: ${e.toString()}'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    }
+  }
+
+  void _showCodeSentMessage() {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✅ Verification code sent to your email'),
+          backgroundColor: Colors.green,
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
   }
 
   void _setupFocusNodes() {
@@ -55,41 +133,82 @@ class _VerifyCodeScreenState extends State<VerifyCodeScreen> {
   Future<void> _verifyCode() async {
     if (_code.length == 6) {
       setState(() => _isLoading = true);
-      
-      // Simulate API call
-      await Future.delayed(const Duration(seconds: 2));
-      
-      setState(() => _isLoading = false);
-      
-      if (_code == '123456') { // Demo code
+
+      try {
+        String tokenToUse = widget.verificationToken;
+
         if (widget.isPasswordReset) {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (context) => ResetPasswordScreen(email: widget.email),
-            ),
+          // For password reset, use verifyPasswordResetCode
+          final newToken = await AuthService.verifyPasswordResetCode(
+            token: widget.verificationToken,
+            code: _code,
+            email: widget.email,
           );
+          // Use the new token for reset-password endpoint
+          tokenToUse = newToken;
         } else {
-          // For email verification
-          showDialog(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('Success!'),
-              content: const Text('Your email has been verified successfully.'),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Navigator.popUntil(context, (route) => route.isFirst);
-                  },
-                  child: const Text('Continue'),
-                ),
-              ],
-            ),
+          // For registration, use verifyEmail
+          await AuthService.verifyEmail(
+            token: widget.verificationToken,
+            code: _code,
+            email: widget.email,
           );
         }
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Invalid verification code')),
+
+        setState(() => _isLoading = false);
+
+        if (widget.isPasswordReset) {
+          if (mounted) {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (context) => ResetPasswordScreen(
+                  email: widget.email,
+                  verificationToken: tokenToUse,
+                ),
+              ),
+            );
+          }
+        } else {
+          // Email verification successful
+          if (mounted) {
+            showDialog(
+              context: context,
+              barrierDismissible: false,
+              builder: (context) => AlertDialog(
+                title: const Text('✓ Email Verified!'),
+                content: const Text(
+                  'Your email has been verified successfully. You can now log in.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      // Pop back to login screen
+                      Navigator.of(context).pop();
+                    },
+                    child: const Text('Go to Login'),
+                  ),
+                ],
+              ),
+            );
+          }
+        }
+      } on ApiException catch (e) {
+        setState(() => _isLoading = false);
+        print('❌ Verification failed with ApiException: ${e.message}');
+        _showErrorDialog(
+          'Verification Failed',
+          e.message.contains('Invalid')
+              ? 'The verification code is incorrect or has expired.\n\nError: ${e.message}'
+              : 'Verification Error: ${e.message}',
+        );
+      } catch (e) {
+        setState(() => _isLoading = false);
+        print('❌ Verification failed with Exception: $e');
+        _showErrorDialog(
+          'Verification Failed',
+          'An unexpected error occurred: ${e.toString()}',
         );
       }
     } else {
@@ -99,10 +218,91 @@ class _VerifyCodeScreenState extends State<VerifyCodeScreen> {
     }
   }
 
-  void _resendCode() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('New code sent to your email')),
+  void _showErrorDialog(String title, String message) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
     );
+  }
+
+  Future<void> _resendCode() async {
+    if (!_canResend) return;
+
+    setState(() {
+      _isLoading = true;
+      _canResend = false;
+      _resendTimer = 60;
+    });
+
+    try {
+      print('📧 Resending verification code to ${widget.email}...');
+      print('🔐 Using verification token: ${widget.verificationToken}');
+
+      await AuthService.resendVerificationCode(
+        email: widget.email,
+        token: widget.verificationToken,
+      );
+
+      print('✅ Code resent successfully');
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ New verification code sent to your email'),
+            backgroundColor: Colors.green,
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+
+      // Start countdown timer
+      _startResendTimer();
+    } catch (e) {
+      print('❌ Failed to resend code: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to resend code: ${e.toString()}'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+        setState(() {
+          _canResend = true;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  void _startResendTimer() {
+    Future.doWhile(() async {
+      await Future.delayed(const Duration(seconds: 1));
+      if (!mounted) return false;
+
+      setState(() {
+        _resendTimer--;
+        if (_resendTimer <= 0) {
+          _canResend = true;
+        }
+      });
+
+      return _resendTimer > 0; // Continue if timer > 0
+    });
   }
 
   @override
@@ -124,10 +324,7 @@ class _VerifyCodeScreenState extends State<VerifyCodeScreen> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              Colors.blue.shade600,
-              Colors.blue.shade900,
-            ],
+            colors: [Colors.blue.shade600, Colors.blue.shade900],
           ),
         ),
         child: SafeArea(
@@ -349,14 +546,17 @@ class _VerifyCodeScreenState extends State<VerifyCodeScreen> {
         textAlign: TextAlign.center,
         keyboardType: TextInputType.number,
         maxLength: 1,
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-        ],
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         onChanged: (value) {
+          // Move to next field if digit entered
           if (value.isNotEmpty && index < 5) {
             FocusScope.of(context).requestFocus(_focusNodes[index + 1]);
-          } else if (value.isEmpty && index > 0) {
+          }
+          // Move to previous field if field is empty (backspace)
+          else if (value.isEmpty && index > 0) {
             FocusScope.of(context).requestFocus(_focusNodes[index - 1]);
+            // Clear the previous field
+            _controllers[index - 1].clear();
           }
           _updateCode();
         },
@@ -376,7 +576,10 @@ class _VerifyCodeScreenState extends State<VerifyCodeScreen> {
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide(color: Colors.blue.shade600, width: 2),
           ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: 12,
+          ),
         ),
         style: const TextStyle(
           fontSize: 24,

@@ -6,6 +6,8 @@ class CustomTopNavbar extends StatelessWidget implements PreferredSizeWidget {
   final List<Widget>? actions;
   final Widget? leading;
   final VoidCallback? onLeadingPressed;
+  final Color? backgroundColor;
+  final bool isDark;
 
   const CustomTopNavbar({
     super.key,
@@ -14,50 +16,91 @@ class CustomTopNavbar extends StatelessWidget implements PreferredSizeWidget {
     this.actions,
     this.leading,
     this.onLeadingPressed,
+    this.backgroundColor,
+    this.isDark = false,
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(56);
+  Size get preferredSize => const Size.fromHeight(70);
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isMobile = screenWidth < 600;
+    final isTablet = screenWidth >= 600 && screenWidth < 1024;
+
+    // Dynamic sizing based on screen width
+    final horizontalPadding = isMobile ? 14.0 : (isTablet ? 20.0 : 24.0);
+    final verticalPadding = isMobile ? 8.0 : 12.0;
+    final titleFontSize = isMobile ? 16.0 : 18.0;
+    final subtitleFontSize = isMobile ? 11.0 : 13.0;
+    final iconSize = isMobile ? 18.0 : 20.0;
+    final spacing = isMobile ? 10.0 : 14.0;
+
+    final bgColor =
+        backgroundColor ?? (isDark ? Colors.transparent : Colors.white);
+    final textColor = isDark ? Colors.white : Colors.black87;
+    final secondaryTextColor = isDark ? Colors.white70 : Colors.black54;
+
     return Container(
-      height: 56,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: bgColor,
+        gradient: isDark
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Colors.blue.shade600, Colors.blue.shade800],
+              )
+            : null,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.12),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: Colors.black.withOpacity(isDark ? 0.25 : 0.08),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+            spreadRadius: 0,
           ),
         ],
       ),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPadding,
+            vertical: verticalPadding,
+          ),
           child: Row(
             children: [
+              // Leading button/icon
               if (leading != null)
                 leading!
               else if (onLeadingPressed != null)
                 GestureDetector(
                   onTap: onLeadingPressed,
-                  child: Container(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
                     decoration: BoxDecoration(
-                      color: Colors.blue.shade50,
-                      borderRadius: BorderRadius.circular(10),
+                      color: isDark
+                          ? Colors.white.withOpacity(0.15)
+                          : Colors.blue.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withOpacity(0.1)
+                            : Colors.blue.shade200,
+                        width: 1,
+                      ),
                     ),
-                    padding: const EdgeInsets.all(8),
+                    padding: EdgeInsets.all(isMobile ? 6 : 8),
                     child: Icon(
                       Icons.arrow_back_ios_new,
-                      color: Colors.blue.shade600,
-                      size: 18,
+                      color: isDark ? Colors.white : Colors.blue.shade600,
+                      size: iconSize,
                     ),
                   ),
                 ),
-              const SizedBox(width: 12),
+              SizedBox(width: spacing),
+
+              // Title and subtitle
               Expanded(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -68,52 +111,49 @@ class CustomTopNavbar extends StatelessWidget implements PreferredSizeWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
+                      style: TextStyle(
+                        fontSize: titleFontSize,
                         fontWeight: FontWeight.w700,
-                        color: Colors.black87,
-                        height: 1.0,
+                        color: textColor,
+                        letterSpacing: 0.3,
+                        height: 1.2,
                       ),
                     ),
                     if (subtitle.isNotEmpty) ...[
-                      const SizedBox(height: 1),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 0),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.blue.shade400,
-                              Colors.blue.shade600,
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                        child: Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                            height: 1.0,
-                          ),
+                      SizedBox(height: isMobile ? 2 : 3),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: subtitleFontSize,
+                          fontWeight: FontWeight.w500,
+                          color: secondaryTextColor,
+                          letterSpacing: 0.2,
+                          height: 1.1,
                         ),
                       ),
                     ],
                   ],
                 ),
               ),
+
+              // Action buttons
               if (actions != null && actions!.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: actions!
-                      .map((action) => Padding(
-                            padding: const EdgeInsets.only(left: 8),
+                SizedBox(width: spacing),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: actions!
+                        .map(
+                          (action) => Padding(
+                            padding: EdgeInsets.only(left: isMobile ? 6 : 8),
                             child: action,
-                          ))
-                      .toList(),
+                          ),
+                        )
+                        .toList(),
+                  ),
                 ),
               ],
             ],

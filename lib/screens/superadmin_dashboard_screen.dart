@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:attendance_systems/widgets/custom_bottom_navbar.dart';
 import 'package:attendance_systems/widgets/custom_top_navbar.dart';
+import 'package:attendance_systems/screens/promote_student_screen.dart';
 import 'package:attendance_systems/screens/create_event_screen.dart';
-import 'package:attendance_systems/screens/view_event_screen.dart';
-import 'package:attendance_systems/screens/manage_user_screen.dart';
+import 'package:attendance_systems/services/statistics_service.dart';
+import 'package:attendance_systems/services/event_service.dart';
+import 'package:attendance_systems/services/user_service.dart';
+import 'package:attendance_systems/services/navigation_service.dart';
+import 'package:attendance_systems/services/auto_sync_service.dart';
+import 'package:attendance_systems/theme/app_theme.dart';
 
 class SuperadminDashboardScreen extends StatefulWidget {
   const SuperadminDashboardScreen({super.key});
@@ -13,11 +18,72 @@ class SuperadminDashboardScreen extends StatefulWidget {
       _SuperadminDashboardScreenState();
 }
 
-class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
+class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen>
+    with AutoSyncMixin {
   int _currentIndex = 0;
+  int _totalEvents = 0;
+  int _totalUsers = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = 0; // Always start on dashboard
+    _loadTotalEvents();
+    _loadTotalUsers();
+
+    // Register sync callbacks for dashboard data
+    registerAutoSync('dashboard', _loadTotalEvents);
+    registerAutoSync('total_users', _loadTotalUsers);
+
+    // Start auto-sync (refresh every 30 seconds)
+    startAutoSync(interval: const Duration(seconds: 30));
+    print('🚀 Superadmin Dashboard: Auto-sync started (30 sec interval)');
+  }
+
+  Future<void> _loadTotalUsers() async {
+    try {
+      // Fetch from superadmin endpoint for real-time all users count
+      final response = await UserService.getAllUsersSuperadmin();
+      setState(() {
+        _totalUsers = response.users.length;
+      });
+      print(
+        '✅ Loaded ${response.users.length} total users from /superadmin/users',
+      );
+    } catch (e) {
+      print('⚠️  Error loading total users: $e');
+      print('📍 Stack trace: ${StackTrace.current}');
+      // Fallback to statistics service if superadmin endpoint fails
+      try {
+        final count = StatisticsService.getTotalUsers();
+        setState(() {
+          _totalUsers = count;
+        });
+        print('✅ Fallback: Loaded $count users from StatisticsService');
+      } catch (e2) {
+        print('⚠️  Fallback also failed: $e2');
+      }
+    }
+  }
+
+  Future<void> _loadTotalEvents() async {
+    try {
+      final response = await EventService.getAllEvents();
+      setState(() {
+        _totalEvents = response.count > 0
+            ? response.count
+            : response.events.length;
+      });
+      print('✅ Synced - Total Events: $_totalEvents');
+    } catch (e) {
+      print('⚠️  Error loading total events: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBody: true,
       appBar: CustomTopNavbar(
         title: 'Superadmin Panel',
         subtitle: '',
@@ -30,25 +96,13 @@ class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
                 borderRadius: BorderRadius.circular(10),
               ),
               padding: const EdgeInsets.all(8),
-              child: Icon(
-                Icons.notifications,
-                color: Colors.blue.shade600,
-              ),
+              child: Icon(Icons.notifications, color: Colors.blue.shade600),
             ),
           ),
         ],
       ),
       body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Colors.blue.shade600,
-              Colors.blue.shade900,
-            ],
-          ),
-        ),
+        decoration: BoxDecoration(gradient: AppTheme.blueGradient),
         child: SafeArea(
           top: false,
           child: SingleChildScrollView(
@@ -66,7 +120,7 @@ class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
                           Expanded(
                             child: _buildSystemStatCard(
                               title: 'Total Users',
-                              value: '1,250',
+                              value: _totalUsers.toString(),
                               icon: Icons.people,
                               color: Colors.lightBlue,
                             ),
@@ -75,31 +129,9 @@ class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
                           Expanded(
                             child: _buildSystemStatCard(
                               title: 'Total Events',
-                              value: '42',
+                              value: _totalEvents.toString(),
                               icon: Icons.event,
                               color: Colors.cyan,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 15),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildSystemStatCard(
-                              title: 'Attendees',
-                              value: '856',
-                              icon: Icons.how_to_vote,
-                              color: Colors.teal,
-                            ),
-                          ),
-                          const SizedBox(width: 15),
-                          Expanded(
-                            child: _buildSystemStatCard(
-                              title: 'System Health',
-                              value: '98%',
-                              icon: Icons.health_and_safety,
-                              color: Colors.green,
                             ),
                           ),
                         ],
@@ -124,11 +156,9 @@ class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
                               title: 'Create Event',
                               subtitle: 'Add new events',
                               onTap: () {
-                                Navigator.push(
+                                NavigationService.push(
                                   context,
-                                  MaterialPageRoute(
-                                    builder: (context) => const CreateEventScreen(),
-                                  ),
+                                  const CreateEventScreen(),
                                 );
                               },
                             ),
@@ -140,11 +170,8 @@ class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
                               title: 'Manage User',
                               subtitle: 'Manage users',
                               onTap: () {
-                                Navigator.push(
+                                NavigationService.navigateToManageUsers(
                                   context,
-                                  MaterialPageRoute(
-                                    builder: (context) => const ManageUserScreen(),
-                                  ),
                                 );
                               },
                             ),
@@ -160,12 +187,7 @@ class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
                               title: 'View Event',
                               subtitle: 'View events',
                               onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) => const ViewEventScreen(),
-                                  ),
-                                );
+                                NavigationService.navigateToEvents(context);
                               },
                             ),
                           ),
@@ -175,7 +197,12 @@ class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
                               icon: Icons.star,
                               title: 'Promote Student',
                               subtitle: 'Promote users',
-                              onTap: () {},
+                              onTap: () {
+                                NavigationService.push(
+                                  context,
+                                  const PromoteStudentScreen(),
+                                );
+                              },
                             ),
                           ),
                         ],
@@ -192,21 +219,19 @@ class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
       bottomNavigationBar: CustomBottomNavbar(
         currentIndex: _currentIndex,
         onTap: (index) {
-          if (index == 1) {
-            // Events tab
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const CreateEventScreen(),
-              ),
-            );
+          setState(() => _currentIndex = index);
+
+          if (index == 0) {
+            // Dashboard - stays on dashboard
+          } else if (index == 1) {
+            // Events
+            NavigationService.navigateToEvents(context);
+          } else if (index == 2) {
+            // Users
+            NavigationService.navigateToManageUsers(context);
           } else if (index == 3) {
-            // Logout tab
-            // Handle logout here
-          } else {
-            setState(() {
-              _currentIndex = index;
-            });
+            // Logout
+            NavigationService.handleLogout(context);
           }
         },
         items: [
@@ -259,13 +284,7 @@ class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 12,
-              color: Colors.grey,
-            ),
-          ),
+          Text(title, style: const TextStyle(fontSize: 12, color: Colors.grey)),
         ],
       ),
     );
@@ -358,10 +377,7 @@ class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
                   const SizedBox(height: 4),
                   Text(
                     subtitle,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Colors.grey,
-                    ),
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
                     textAlign: TextAlign.center,
                   ),
                 ],
@@ -369,6 +385,4 @@ class _SuperadminDashboardScreenState extends State<SuperadminDashboardScreen> {
       ),
     );
   }
-
-
 }

@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "28236129096",
+    "project_id": "my-attendance-b52ad",
+    "storage_bucket": "my-attendance-b52ad.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:28236129096:android:7c523f62fcf86925a6097d",
+        "android_client_info": {
+          "package_name": "com.example.attendance_systems"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "28236129096-ar2grcu6e5292cu5mir1ebeupi3v8pg6.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAvZko-1PCYkwt31gv69_xo0qw3_Xni4II"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "28236129096-ar2grcu6e5292cu5mir1ebeupi3v8pg6.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

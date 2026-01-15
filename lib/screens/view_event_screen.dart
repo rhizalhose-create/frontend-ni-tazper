@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:attendance_systems/widgets/custom_top_navbar.dart';
 import 'package:attendance_systems/widgets/custom_bottom_navbar.dart';
 import 'package:attendance_systems/screens/event_details_screen.dart';
+import 'package:attendance_systems/screens/create_event_screen.dart';
+import 'package:attendance_systems/services/event_service.dart';
+import 'package:attendance_systems/services/navigation_service.dart';
+import 'package:attendance_systems/services/auto_sync_service.dart';
 
 class ViewEventScreen extends StatefulWidget {
   const ViewEventScreen({super.key});
@@ -10,45 +14,17 @@ class ViewEventScreen extends StatefulWidget {
   State<ViewEventScreen> createState() => _ViewEventScreenState();
 }
 
-class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProviderStateMixin {
+class _ViewEventScreenState extends State<ViewEventScreen>
+    with SingleTickerProviderStateMixin, AutoSyncMixin {
   DateTime _selectedDate = DateTime.now();
   DateTime _currentMonth = DateTime.now();
   int _currentIndex = 1;
   late AnimationController _animationController;
+  bool _isLoading = false;
 
-  // Sample events data
-  final Map<String, List<Map<String, String>>> events = {
-    '2025-01-12': [
-      {
-        'title': 'CS101 - Introduction to Computer Science',
-        'time': '09:00 AM - 11:00 AM',
-        'location': 'Room 101',
-        'attendees': '45/50',
-      },
-      {
-        'title': 'IT201 - Mobile Development',
-        'time': '01:00 PM - 03:00 PM',
-        'location': 'Lab 05',
-        'attendees': '30/35',
-      },
-    ],
-    '2025-01-15': [
-      {
-        'title': 'MATH101 - Discrete Mathematics',
-        'time': '10:00 AM - 12:00 PM',
-        'location': 'Room 205',
-        'attendees': '55/60',
-      },
-    ],
-    '2025-01-20': [
-      {
-        'title': 'CS201 - Algorithms and Complexity',
-        'time': '02:00 PM - 04:00 PM',
-        'location': 'Auditorium A',
-        'attendees': '80/100',
-      },
-    ],
-  };
+  // Events data from backend
+  final Map<String, List<Map<String, dynamic>>> events = {};
+  List<dynamic> _allEvents = [];
 
   @override
   void initState() {
@@ -58,12 +34,100 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
       duration: const Duration(milliseconds: 300),
     );
     _animationController.forward();
+    _loadEvents();
+
+    // Register sync callback for events
+    registerAutoSync('view_events', _loadEvents);
+
+    // Start auto-sync (refresh every 22 seconds)
+    startAutoSync(interval: const Duration(seconds: 22));
+  }
+
+  Future<void> _loadEvents() async {
+    if (!mounted) return;
+
+    setState(() => _isLoading = true);
+    try {
+      print('📡 Loading events from backend...');
+      final response = await EventService.getEvents();
+      print('✅ Got ${response.events.length} events from backend');
+
+      if (mounted) {
+        setState(() {
+          _allEvents = response.events;
+          _buildEventMap();
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      print('❌ Error loading events: $e');
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error loading events: $e')));
+      }
+    }
+  }
+
+  void _buildEventMap() {
+    // Clear existing events
+    events.clear();
+
+    // Parse events and organize by date
+    for (final event in _allEvents) {
+      // EventRecord is an object, access properties directly
+      final title = event.title ?? event.name ?? 'Event';
+      final startTime = event.startTime;
+
+      if (startTime != null) {
+        try {
+          final dateKey =
+              '${startTime.year}-${startTime.month.toString().padLeft(2, '0')}-${startTime.day.toString().padLeft(2, '0')}';
+
+          if (!events.containsKey(dateKey)) {
+            events[dateKey] = [];
+          }
+
+          final eventList = events[dateKey] ?? [];
+          eventList.add({
+            'title': title,
+            'time': startTime.toString(),
+            'id': event.id,
+            'description': event.description,
+            'location': event.location,
+            'status': event.status,
+            'attendee_count': event.attendeeCount,
+            'eventDate': event.eventDate,
+            'startTime': event.startTime,
+            'endTime': event.endTime,
+            'course': event.course,
+            'section': event.section,
+            'yearLevel': event.yearLevel,
+            'department': event.department,
+            'taggedCourses': event.taggedCourses,
+          });
+          events[dateKey] = eventList;
+
+          print(
+            '📌 Added event: $title on $dateKey with ${event.attendeeCount} attendees',
+          );
+        } catch (e) {
+          print('⚠️ Could not parse event date: $e');
+        }
+      }
+    }
   }
 
   @override
   void dispose() {
     _animationController.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshEvents() async {
+    print('🔄 Refreshing events...');
+    await _loadEvents();
   }
 
   void _changeMonth(int monthOffset) {
@@ -74,149 +138,260 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
         1,
       );
       // Reset selected date to first day of new month
-      _selectedDate = DateTime(
-        _currentMonth.year,
-        _currentMonth.month,
-        1,
-      );
+      _selectedDate = DateTime(_currentMonth.year, _currentMonth.month, 1);
       _animationController.reset();
       _animationController.forward();
     });
   }
 
+  void _showDeleteDialog(dynamic eventId, String eventTitle) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Event'),
+        content: Text('Are you sure you want to delete "$eventTitle"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _deleteEvent(eventId);
+            },
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteEvent(dynamic eventId) async {
+    try {
+      print('🗑️ Deleting event: $eventId');
+      await EventService.deleteEvent(eventId: eventId.toString());
+      print('✅ Event deleted successfully');
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Event deleted successfully'),
+            backgroundColor: Colors.green,
+          ),
+        );
+        await _loadEvents();
+      }
+    } catch (e) {
+      print('❌ Error deleting event: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error deleting event: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
   String _getMonthName(int month) {
     const months = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December'
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
     ];
     return months[month - 1];
   }
 
   Widget _buildCalendar() {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isMobile = screenWidth < 600;
+    final isTablet = screenWidth >= 600 && screenWidth < 1024;
+
+    // Dynamic sizing
+    final horizontalMargin = isMobile ? 12.0 : (isTablet ? 16.0 : 20.0);
+    final horizontalPadding = isMobile ? 14.0 : (isTablet ? 18.0 : 20.0);
+    final verticalPadding = isMobile ? 14.0 : (isTablet ? 16.0 : 20.0);
+    final monthFontSize = isMobile ? 16.0 : (isTablet ? 18.0 : 20.0);
+    final weekdayFontSize = isMobile ? 10.0 : (isTablet ? 11.0 : 12.0);
+    final dayFontSize = isMobile ? 11.0 : (isTablet ? 12.0 : 13.0);
+    final cellSize = isMobile ? 38.0 : (isTablet ? 42.0 : 45.0);
+    final cellHeight = isMobile ? 48.0 : (isTablet ? 52.0 : 56.0);
+    final borderRadius = isMobile ? 12.0 : (isTablet ? 16.0 : 20.0);
+
     final firstDay = DateTime(_currentMonth.year, _currentMonth.month, 1);
     final lastDay = DateTime(_currentMonth.year, _currentMonth.month + 1, 0);
     final daysInMonth = lastDay.day;
     final firstWeekday = firstDay.weekday;
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      margin: EdgeInsets.fromLTRB(
+        horizontalMargin,
+        horizontalMargin,
+        horizontalMargin,
+        horizontalMargin * 0.75,
+      ),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(borderRadius),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.2),
-            blurRadius: 25,
-            offset: const Offset(0, 10),
+            color: Colors.black.withOpacity(0.15),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+            spreadRadius: 1,
           ),
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
             offset: const Offset(0, 2),
           ),
         ],
       ),
-      child: Column(
-        children: [
-          // Month Navigation Header
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => _changeMonth(-1),
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      child: Icon(
-                        Icons.chevron_left,
-                        color: Colors.blue.shade700,
-                        size: 24,
+      child: SingleChildScrollView(
+        child: Column(
+          children: [
+            // Month Navigation Header
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                verticalPadding,
+                horizontalPadding,
+                verticalPadding * 0.8,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => _changeMonth(-1),
+                      child: Container(
+                        padding: EdgeInsets.all(isMobile ? 6 : 8),
+                        child: Icon(
+                          Icons.chevron_left,
+                          color: Colors.blue.shade700,
+                          size: isMobile ? 20 : 24,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Text(
-                  '${_getMonthName(_currentMonth.month)} ${_currentMonth.year}',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.blue.shade700,
-                    letterSpacing: 0.5,
+                  Text(
+                    '${_getMonthName(_currentMonth.month)} ${_currentMonth.year}',
+                    style: TextStyle(
+                      fontSize: monthFontSize,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.blue.shade700,
+                      letterSpacing: 0.5,
+                    ),
                   ),
-                ),
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => _changeMonth(1),
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      child: Icon(
-                        Icons.chevron_right,
-                        color: Colors.blue.shade700,
-                        size: 24,
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => _changeMonth(1),
+                      child: Container(
+                        padding: EdgeInsets.all(isMobile ? 6 : 8),
+                        child: Icon(
+                          Icons.chevron_right,
+                          color: Colors.blue.shade700,
+                          size: isMobile ? 20 : 24,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          
-          // Weekday Headers
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: ['S', 'M', 'T', 'W', 'T', 'F', 'S']
-                  .map((day) => SizedBox(
-                        width: 45,
-                        height: 32,
+
+            // Weekday Headers
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontalPadding * 0.7,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+                    .map(
+                      (day) => SizedBox(
+                        width: cellSize,
+                        height: isMobile ? 26 : 32,
                         child: Center(
                           child: Text(
                             day,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: weekdayFontSize,
                               fontWeight: FontWeight.w700,
                               color: Colors.grey.shade600,
-                              letterSpacing: 0.5,
+                              letterSpacing: 0.3,
                             ),
                           ),
                         ),
-                      ))
-                  .toList(),
+                      ),
+                    )
+                    .toList(),
+              ),
             ),
-          ),
-          
-          // Calendar Grid
-          ..._buildCalendarGrid(firstWeekday, daysInMonth),
-          
-          const SizedBox(height: 16),
-        ],
+
+            // Calendar Grid
+            ..._buildCalendarGrid(
+              firstWeekday,
+              daysInMonth,
+              cellSize,
+              cellHeight,
+              dayFontSize,
+            ),
+
+            SizedBox(height: verticalPadding * 0.8),
+          ],
+        ),
       ),
     );
   }
 
-  List<Widget> _buildCalendarGrid(int firstWeekday, int daysInMonth) {
+  List<Widget> _buildCalendarGrid(
+    int firstWeekday,
+    int daysInMonth,
+    double cellSize,
+    double cellHeight,
+    double dayFontSize,
+  ) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isMobile = screenWidth < 600;
+    final horizontalPadding = isMobile
+        ? 10.0
+        : (screenWidth >= 600 && screenWidth < 1024 ? 12.0 : 14.0);
+
     final days = <Widget>[];
-    
-    // Empty cells before month starts (Sunday = 7, so we use % 7)
+
+    // Empty cells before month starts
     for (int i = 0; i < firstWeekday % 7; i++) {
-      days.add(const SizedBox(width: 45, height: 50));
+      days.add(SizedBox(width: cellSize, height: cellHeight));
     }
 
     // Calendar days
     for (int day = 1; day <= daysInMonth; day++) {
-      final dateKey = '${_currentMonth.year}-${_currentMonth.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+      final dateKey =
+          '${_currentMonth.year}-${_currentMonth.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
       final hasEvent = events.containsKey(dateKey);
-      final isSelected = _selectedDate.day == day &&
+      final isSelected =
+          _selectedDate.day == day &&
           _selectedDate.month == _currentMonth.month &&
           _selectedDate.year == _currentMonth.year;
-      final isToday = DateTime.now().day == day &&
+      final isToday =
+          DateTime.now().day == day &&
           DateTime.now().month == _currentMonth.month &&
           DateTime.now().year == _currentMonth.year;
 
@@ -224,15 +399,18 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
         GestureDetector(
           onTap: () {
             setState(() {
-              _selectedDate = DateTime(_currentMonth.year, _currentMonth.month, day);
+              _selectedDate = DateTime(
+                _currentMonth.year,
+                _currentMonth.month,
+                day,
+              );
               _animationController.reset();
               _animationController.forward();
             });
           },
           child: Container(
-            width: 45,
-            height: 50,
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            width: cellSize,
+            height: cellHeight,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -240,8 +418,8 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 250),
                   curve: Curves.easeInOut,
-                  width: 38,
-                  height: 38,
+                  width: cellSize * 0.85,
+                  height: cellSize * 0.85,
                   decoration: BoxDecoration(
                     gradient: isSelected
                         ? LinearGradient(
@@ -256,19 +434,19 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
                     color: !isSelected && hasEvent
                         ? Colors.blue.shade50
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(cellSize * 0.3),
                     border: Border.all(
                       color: isToday && !isSelected
                           ? Colors.blue.shade500
                           : Colors.transparent,
-                      width: 2,
+                      width: 1.5,
                     ),
                     boxShadow: isSelected
                         ? [
                             BoxShadow(
-                              color: Colors.blue.withOpacity(0.4),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
+                              color: Colors.blue.withOpacity(0.25),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
                             ),
                           ]
                         : [],
@@ -277,30 +455,30 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
                     child: Text(
                       '$day',
                       style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: isSelected || isToday 
-                            ? FontWeight.w700 
+                        fontSize: dayFontSize,
+                        fontWeight: isSelected || isToday
+                            ? FontWeight.w700
                             : FontWeight.w500,
                         color: isSelected
                             ? Colors.white
                             : isToday
-                                ? Colors.blue.shade700
-                                : Colors.black87,
+                            ? Colors.blue.shade700
+                            : Colors.black87,
                       ),
                     ),
                   ),
                 ),
                 // Event indicator dot
                 if (hasEvent)
-                  Container(
-                    margin: const EdgeInsets.only(top: 3),
-                    width: 5,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? Colors.blue.shade400
-                          : Colors.blue.shade600,
-                      shape: BoxShape.circle,
+                  Padding(
+                    padding: EdgeInsets.only(top: isMobile ? 2 : 4),
+                    child: Container(
+                      width: isMobile ? 4 : 6,
+                      height: isMobile ? 4 : 6,
+                      decoration: BoxDecoration(
+                        color: isSelected ? Colors.white : Colors.blue.shade600,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
               ],
@@ -319,7 +497,10 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
       );
       rows.add(
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPadding,
+            vertical: 1,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: weekDays,
@@ -331,369 +512,68 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
     return rows;
   }
 
-  List<Map<String, String>> _getEventsForSelectedDate() {
-    final dateKey = '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
+  List<Map<String, dynamic>> _getEventsForSelectedDate() {
+    final dateKey =
+        '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
     return events[dateKey] ?? [];
-  }
-
-  Widget _buildEventCard(Map<String, String> event, int index) {
-    return SlideTransition(
-      position: Tween<Offset>(
-        begin: const Offset(0, 0.2),
-        end: Offset.zero,
-      ).animate(CurvedAnimation(
-        parent: _animationController,
-        curve: Interval(
-          index * 0.1,
-          1.0,
-          curve: Curves.easeOutCubic,
-        ),
-      )),
-      child: FadeTransition(
-        opacity: CurvedAnimation(
-          parent: _animationController,
-          curve: Interval(
-            index * 0.1,
-            1.0,
-            curve: Curves.easeIn,
-          ),
-        ),
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.1),
-                blurRadius: 20,
-                offset: const Offset(0, 6),
-              ),
-              BoxShadow(
-                color: Colors.black.withOpacity(0.03),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => EventDetailsScreen(
-                      event: event,
-                      eventDate: '${_selectedDate.day} ${_getMonthName(_selectedDate.month).substring(0, 3)} ${_selectedDate.year}',
-                    ),
-                  ),
-                );
-              },
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                Colors.blue.shade400,
-                                Colors.blue.shade600,
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.blue.withOpacity(0.3),
-                                blurRadius: 8,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.event,
-                            color: Colors.white,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Text(
-                            event['title']!,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.blue.shade700,
-                              letterSpacing: 0.3,
-                              height: 1.3,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    _buildEventDetail(Icons.access_time_rounded, event['time']!),
-                    const SizedBox(height: 12),
-                    _buildEventDetail(Icons.location_on_rounded, event['location']!),
-                    const SizedBox(height: 12),
-                    _buildEventDetail(Icons.people_rounded, '${event['attendees']!} attendees'),
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => EventDetailsScreen(
-                                    event: event,
-                                    eventDate: '${_selectedDate.day} ${_getMonthName(_selectedDate.month).substring(0, 3)} ${_selectedDate.year}',
-                                  ),
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.edit_rounded, size: 18),
-                            label: const Text(
-                              'Edit',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.blue.shade600,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              elevation: 3,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () => _showDeleteDialog(event),
-                            icon: const Icon(Icons.delete_rounded, size: 18),
-                            label: const Text(
-                              'Delete',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.red.shade600,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              elevation: 3,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEventDetail(IconData icon, String text) {
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: Colors.blue.shade50,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(
-            icon,
-            size: 18,
-            color: Colors.blue.shade600,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.grey.shade700,
-              fontWeight: FontWeight.w500,
-              height: 1.4,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  void _showDeleteDialog(Map<String, String> event) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.orange.shade50,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                Icons.warning_amber_rounded,
-                color: Colors.orange.shade600,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
-              'Delete Event',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 18,
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Are you sure you want to delete "${event['title']}"? This action cannot be undone.',
-          style: TextStyle(
-            fontSize: 15,
-            color: Colors.grey.shade700,
-            height: 1.5,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'Cancel',
-              style: TextStyle(
-                color: Colors.grey.shade700,
-                fontWeight: FontWeight.w600,
-                fontSize: 15,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: const BoxDecoration(
-                          color: Colors.white24,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.check_circle_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Text(
-                        'Event deleted successfully!',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ],
-                  ),
-                  backgroundColor: Colors.green.shade600,
-                  behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  margin: const EdgeInsets.all(16),
-                  duration: const Duration(seconds: 3),
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red.shade600,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 24,
-                vertical: 12,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-              elevation: 2,
-            ),
-            child: const Text(
-              'Delete',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading && _allEvents.isEmpty) {
+      return Scaffold(
+        appBar: CustomTopNavbar(
+          title: 'Events',
+          subtitle: '',
+          actions: [
+            GestureDetector(
+              onTap: () {},
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                padding: const EdgeInsets.all(8),
+                child: Icon(Icons.notifications, color: Colors.white, size: 20),
+              ),
+            ),
+          ],
+        ),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
     final selectedEvents = _getEventsForSelectedDate();
 
     return Scaffold(
       appBar: CustomTopNavbar(
         title: 'Events',
         subtitle: '',
-        onLeadingPressed: () => Navigator.pop(context),
+        actions: [
+          GestureDetector(
+            onTap: () {},
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              padding: const EdgeInsets.all(8),
+              child: Icon(Icons.notifications, color: Colors.white, size: 20),
+            ),
+          ),
+        ],
       ),
       body: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              Colors.blue.shade400,
-              Colors.blue.shade800,
-            ],
+            colors: [Colors.blue.shade400, Colors.blue.shade800],
           ),
         ),
         child: SafeArea(
           child: RefreshIndicator(
-            onRefresh: () async {
-              await Future.delayed(const Duration(milliseconds: 800));
-              setState(() {
-                _animationController.reset();
-                _animationController.forward();
-              });
-            },
+            onRefresh: _refreshEvents,
             color: Colors.blue.shade600,
             backgroundColor: Colors.white,
             strokeWidth: 3,
@@ -705,18 +585,18 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
                 children: [
                   _buildCalendar(),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 14,
+                            horizontal: 14,
+                            vertical: 12,
                           ),
                           decoration: BoxDecoration(
                             color: Colors.white.withOpacity(0.18),
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                               color: Colors.white.withOpacity(0.35),
                               width: 1.5,
@@ -725,31 +605,33 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
                           child: Row(
                             children: [
                               Container(
-                                padding: const EdgeInsets.all(8),
+                                padding: const EdgeInsets.all(6),
                                 decoration: BoxDecoration(
                                   color: Colors.white.withOpacity(0.25),
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: const Icon(
                                   Icons.calendar_today_rounded,
                                   color: Colors.white,
-                                  size: 20,
+                                  size: 18,
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              Text(
-                                'Events on ${_selectedDate.day} ${_getMonthName(_selectedDate.month).substring(0, 3)} ${_selectedDate.year}',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                  letterSpacing: 0.3,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Events on ${_selectedDate.day} ${_getMonthName(_selectedDate.month).substring(0, 3)} ${_selectedDate.year}',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                    letterSpacing: 0.2,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 16),
                         if (selectedEvents.isEmpty)
                           FadeTransition(
                             opacity: _animationController,
@@ -812,9 +694,170 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
                             ),
                           )
                         else
-                          ...selectedEvents.asMap().entries.map(
-                            (entry) => _buildEventCard(entry.value, entry.key),
-                          ),
+                          ...selectedEvents.asMap().entries.map((entry) {
+                            final event = entry.value;
+                            return MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              onEnter: (_) {
+                                setState(() {
+                                  // Could set a hover state here if needed
+                                });
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(10),
+                                    color: Colors.white,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withOpacity(0.08),
+                                        blurRadius: 6,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () async {
+                                        await Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (context) =>
+                                                EventDetailsScreen(
+                                                  event: event,
+                                                  eventDate:
+                                                      '${_selectedDate.day} ${_getMonthName(_selectedDate.month).substring(0, 3)} ${_selectedDate.year}',
+                                                ),
+                                          ),
+                                        );
+                                        // Refresh event list when returning from event details
+                                        _loadEvents();
+                                      },
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 12,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              width: 10,
+                                              height: 10,
+                                              decoration: BoxDecoration(
+                                                color: Colors.blue.shade600,
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    event['title'] ??
+                                                        'No Title',
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color:
+                                                          Colors.blue.shade700,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                  if (event['attendee_count'] !=
+                                                      null)
+                                                    Text(
+                                                      '${event['attendee_count']} attendees',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        color: Colors
+                                                            .grey
+                                                            .shade600,
+                                                        fontWeight:
+                                                            FontWeight.w400,
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            // Update button
+                                            GestureDetector(
+                                              onTap: () async {
+                                                await Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (context) =>
+                                                        CreateEventScreen(
+                                                          eventToEdit: event,
+                                                        ),
+                                                  ),
+                                                );
+                                                _loadEvents();
+                                              },
+                                              child: Container(
+                                                padding: const EdgeInsets.all(
+                                                  6,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.blue.shade50,
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Icon(
+                                                  Icons.edit_rounded,
+                                                  size: 16,
+                                                  color: Colors.blue.shade600,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            // Delete button
+                                            GestureDetector(
+                                              onTap: () {
+                                                _showDeleteDialog(
+                                                  event['id'],
+                                                  event['title'],
+                                                );
+                                              },
+                                              child: Container(
+                                                padding: const EdgeInsets.all(
+                                                  6,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.red.shade50,
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Icon(
+                                                  Icons.delete_rounded,
+                                                  size: 16,
+                                                  color: Colors.red.shade600,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Icon(
+                                              Icons.arrow_forward_rounded,
+                                              size: 16,
+                                              color: Colors.blue.shade600,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }),
                       ],
                     ),
                   ),
@@ -824,63 +867,33 @@ class _ViewEventScreenState extends State<ViewEventScreen> with SingleTickerProv
           ),
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton(
         onPressed: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: const BoxDecoration(
-                      color: Colors.white24,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.info_rounded,
-                      color: Colors.white,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Text(
-                    'Add event feature coming soon!',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                  ),
-                ],
-              ),
-              backgroundColor: Colors.blue.shade700,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              margin: const EdgeInsets.all(16),
-              duration: const Duration(seconds: 2),
-            ),
-          );
+          NavigationService.push(context, const CreateEventScreen());
         },
-        icon: const Icon(Icons.add_rounded, size: 24),
-        label: const Text(
-          'Add Event',
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 15,
-            letterSpacing: 0.5,
-          ),
-        ),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.blue.shade700,
-        elevation: 6,
+        tooltip: 'Create Event',
+        backgroundColor: Colors.blue.shade600,
+        child: const Icon(Icons.add, color: Colors.white),
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       bottomNavigationBar: CustomBottomNavbar(
         currentIndex: _currentIndex,
         onTap: (index) {
           setState(() {
             _currentIndex = index;
           });
+
+          if (index == 0) {
+            // Dashboard
+            NavigationService.navigateToDashboard(context);
+          } else if (index == 2) {
+            // Users
+            NavigationService.navigateToManageUsers(context);
+          } else if (index == 3) {
+            // Logout
+            NavigationService.handleLogout(context);
+          }
+          // index == 1 is Events, already on this screen
         },
         items: [
           BottomNavbarItem(icon: Icons.dashboard, label: 'Dashboard'),

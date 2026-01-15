@@ -4,12 +4,16 @@ class CustomBottomNavbar extends StatefulWidget {
   final int currentIndex;
   final Function(int) onTap;
   final List<BottomNavbarItem> items;
+  final Color? backgroundColor;
+  final bool showLabels;
 
   const CustomBottomNavbar({
     super.key,
     required this.currentIndex,
     required this.onTap,
     required this.items,
+    this.backgroundColor,
+    this.showLabels = true,
   });
 
   @override
@@ -35,17 +39,26 @@ class _CustomBottomNavbarState extends State<CustomBottomNavbar> {
     }
   }
 
+  // Default items if not provided
+  List<BottomNavbarItem> get _defaultItems => [
+    BottomNavbarItem(icon: Icons.people, label: 'Users'),
+    BottomNavbarItem(icon: Icons.event, label: 'Events'),
+  ];
+
+  List<BottomNavbarItem> get _items =>
+      widget.items.isNotEmpty ? widget.items : _defaultItems;
+
   @override
   Widget build(BuildContext context) {
     // Always sync with the current index from parent widget
     _activeIndex = widget.currentIndex;
-    
+
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: widget.backgroundColor ?? Colors.white,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.15),
+            color: Colors.black.withOpacity(0.12),
             blurRadius: 20,
             offset: const Offset(0, -8),
           ),
@@ -54,76 +67,80 @@ class _CustomBottomNavbarState extends State<CustomBottomNavbar> {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: List.generate(
-              widget.items.length,
-              (index) => GestureDetector(
-                onTap: () {
-                  setState(() {
-                    _activeIndex = index;
-                  });
-                  widget.onTap(index);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 400),
-                  curve: Curves.easeInOutCubic,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: _activeIndex == index ? 20 : 12,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    gradient: _activeIndex == index
-                        ? LinearGradient(
-                            colors: [
-                              Colors.blue.shade400,
-                              Colors.blue.shade600,
-                            ],
-                          )
-                        : null,
-                    color: _activeIndex == index
-                        ? null
-                        : Colors.grey.shade50,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: _activeIndex == index
-                        ? [
-                            BoxShadow(
-                              color: Colors.blue.withOpacity(0.3),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ]
-                        : [],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        widget.items[index].icon,
-                        color: _activeIndex == index
-                            ? Colors.white
-                            : Colors.grey.shade600,
-                        size: 24,
-                      ),
-                      if (_activeIndex == index) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          widget.items[index].label,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
+              _items.length,
+              (index) => _buildNavItem(index),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNavItem(int index) {
+    final isActive = _activeIndex == index;
+    final item = _items[index];
+
+    return GestureDetector(
+      onTap: () {
+        setState(() {
+          _activeIndex = index;
+        });
+        widget.onTap(index);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOutCubic,
+        padding: EdgeInsets.symmetric(
+          horizontal: isActive ? 20 : 14,
+          vertical: 8,
+        ),
+        decoration: BoxDecoration(
+          gradient: isActive
+              ? LinearGradient(
+                  colors: [Colors.blue.shade400, Colors.blue.shade600],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                )
+              : null,
+          color: isActive ? null : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: isActive
+              ? [
+                  BoxShadow(
+                    color: Colors.blue.withOpacity(0.3),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : [],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              item.icon,
+              color: isActive ? Colors.white : Colors.grey.shade500,
+              size: 20,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              item.label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                color: isActive ? Colors.white : Colors.grey.shade600,
+                letterSpacing: 0.3,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
         ),
       ),
     );
@@ -134,8 +151,5 @@ class BottomNavbarItem {
   final IconData icon;
   final String label;
 
-  BottomNavbarItem({
-    required this.icon,
-    required this.label,
-  });
+  BottomNavbarItem({required this.icon, required this.label});
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:attendance_systems/screens/verify_code_screen.dart';
+import 'package:attendance_systems/services/auth_service.dart';
+import 'package:attendance_systems/services/api_service.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -16,23 +18,59 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Future<void> _sendResetCode() async {
     if (_formKey.currentState!.validate()) {
       setState(() => _isLoading = true);
-      
-      // Simulate API call
-      await Future.delayed(const Duration(seconds: 2));
-      
-      setState(() => _isLoading = false);
-      
-      // Navigate to verify code screen
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => VerifyCodeScreen(
-            email: _emailController.text,
-            isPasswordReset: true,
-          ),
-        ),
-      );
+
+      try {
+        final response = await AuthService.requestPasswordReset(
+          email: _emailController.text.trim(),
+        );
+
+        setState(() => _isLoading = false);
+
+        if (mounted) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => VerifyCodeScreen(
+                email: _emailController.text.trim(),
+                verificationToken: response.verificationToken,
+                isPasswordReset: true,
+              ),
+            ),
+          );
+        }
+      } on BadRequestException {
+        setState(() => _isLoading = false);
+        _showErrorDialog(
+          'Invalid Email',
+          'Please enter a valid email address.',
+        );
+      } on NotFoundException {
+        setState(() => _isLoading = false);
+        _showErrorDialog(
+          'Email Not Found',
+          'No account found with this email address.',
+        );
+      } on ApiException catch (e) {
+        setState(() => _isLoading = false);
+        _showErrorDialog('Error', e.message);
+      }
     }
+  }
+
+  void _showErrorDialog(String title, String message) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -49,10 +87,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              Colors.blue.shade600,
-              Colors.blue.shade900,
-            ],
+            colors: [Colors.blue.shade600, Colors.blue.shade900],
           ),
         ),
         child: SafeArea(
@@ -190,7 +225,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                   width: double.infinity,
                                   height: 55,
                                   child: ElevatedButton(
-                                    onPressed: _isLoading ? null : _sendResetCode,
+                                    onPressed: _isLoading
+                                        ? null
+                                        : _sendResetCode,
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: Colors.transparent,
                                       shadowColor: Colors.transparent,
@@ -273,10 +310,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       validator: validator,
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(
-          color: Colors.grey.shade600,
-          fontSize: 14,
-        ),
+        labelStyle: TextStyle(color: Colors.grey.shade600, fontSize: 14),
         prefixIcon: Icon(icon, color: Colors.blue.shade600, size: 20),
         filled: true,
         fillColor: Colors.blue.shade50,
@@ -300,7 +334,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: Colors.red, width: 2),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
       ),
     );
   }
